@@ -1,0 +1,82 @@
+TINODE: BUILD AND RUN LOCALLY
+=============================
+Location: ~/MetastabilityDetection/system/tinode
+WebSocket endpoint: ws://localhost:6060/v0/channels
+API key header:     X-Tinode-APIKey: AQEAAAABAAD_rAp4DJh05a1HAwFT3A6K
+
+
+1. Point Tinode at PostgreSQL (only once; already committed if done)
+--------------------------------------------------------------------
+cd ~/MetastabilityDetection/system/tinode
+sed -i 's/"use_adapter": *""/"use_adapter": "postgres"/' server/tinode.conf tinode-db/tinode.conf
+grep -n '"use_adapter"' server/tinode.conf tinode-db/tinode.conf
+# both lines should show: "use_adapter": "postgres"
+
+
+2. Build (after cloning or after code changes)
+----------------------------------------------
+cd ~/MetastabilityDetection/system/tinode
+mkdir -p bin
+go build -tags postgres -o bin/tinode ./server
+go build -tags postgres -o bin/init-db ./tinode-db
+ls -lh bin
+
+
+3. Start PostgreSQL (Docker)
+----------------------------
+# first time only: create the container
+docker run -d --name tinode-pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16
+
+# every other time: start the existing container
+docker start tinode-pg
+
+# wait until it says "accepting connections"
+until docker exec tinode-pg pg_isready -U postgres; do sleep 1; done
+
+
+4. Create the database and sample users (first time only)
+---------------------------------------------------------
+cd ~/MetastabilityDetection/system/tinode/tinode-db
+../bin/init-db -config=./tinode.conf -data=./data.json
+
+# wipe and recreate everything (user ids, chat names and tino's password change):
+../bin/init-db -config=./tinode.conf -data=./data.json -reset
+
+# sample users: alice/alice123 bob/bob123 carol/carol123 dave/dave123
+#               eve/eve123 frank/frank123 xena/xena123
+
+
+5. Run the server (leave this terminal open)
+--------------------------------------------
+cd ~/MetastabilityDetection/system/tinode/server
+../bin/tinode -config=./tinode.conf -static_data=-
+
+# look for: Listening for client HTTP connections on [:6060]
+
+
+6. Check the WebSocket endpoint (second terminal)
+-------------------------------------------------
+curl -i -N --max-time 3 \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  -H "X-Tinode-APIKey: AQEAAAABAAD_rAp4DJh05a1HAwFT3A6K" \
+  "http://localhost:6060/v0/channels"
+
+# expected: HTTP/1.1 101 Switching Protocols (then a timeout, which is normal)
+
+# server statistics:
+curl -s http://localhost:6060/debug/vars
+
+
+7. Stop
+-------
+# in the server terminal: Ctrl-C
+docker stop tinode-pg
+
+
+Optional: 3-node cluster (same database, run each in its own terminal)
+----------------------------------------------------------------------
+cd ~/MetastabilityDetection/system/tinode/server
+../bin/tinode -config=./tinode.conf -static_data=- -listen=:6060 -grpc_listen=:16060 -cluster_self=one
+../bin/tinode -config=./tinode.conf -static_data=- -listen=:6061 -grpc_listen=:16061 -cluster_self=two
+../bin/tinode -config=./tinode.conf -static_data=- -listen=:6062 -grpc_listen=:16062 -cluster_self=three

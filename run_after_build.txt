@@ -1,0 +1,9 @@
+# It is assumed that server is built
+
+
+# first run the DB by docker
+docker start tinode-pg
+until docker exec tinode-pg pg_isready -U postgres; do sleep 1; done
+# second run the server
+cd ~/MetastabilityDetection/system/tinode/server
+../bin/tinode -config=./tinode.conf -static_data=-
